@@ -153,6 +153,7 @@ async function ambilJawaban() {
 let tampilSampai = 0;
 function tampilkan() {
   if (Date.now() < tampilSampai || !siap.length) return;
+  if (window.speechSynthesis?.speaking && Date.now() < tampilSampai + 15000) return; // tunggu Mbah selesai bicara
   const q = siap.shift();
   $("siapa").textContent = `${q.spesial ? "⭐ " : ""}${q.nama} bertanya`;
   $("tanya").textContent = q.tanya;
@@ -162,6 +163,11 @@ function tampilkan() {
   if ("speechSynthesis" in window) {
     const u = new SpeechSynthesisUtterance(q.jawab);
     u.lang = "id-ID";
+    const suara = speechSynthesis.getVoices().filter(v => /^id[-_]/i.test(v.lang));
+    const pilih = suara.find(v => /ardi/i.test(v.name)) || suara.find(v => /natural|google/i.test(v.name)) || suara[0];
+    if (pilih) u.voice = pilih;
+    u.pitch = 0.7; // makin kecil makin berat
+    u.rate = 1.05;
     speechSynthesis.cancel();
     speechSynthesis.speak(u);
   }
