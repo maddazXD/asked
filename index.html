@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tanya Mbah AI</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:#000;overflow:hidden;font-family:system-ui,sans-serif;color:#fff}
+  #panggung{position:absolute;width:1080px;height:1920px;left:50%;top:50%;transform-origin:center;overflow:hidden;
+    background:radial-gradient(circle at 50% 32%,#4b2a7a,#1b0f33 55%,#0a0614)}
+  h1{position:absolute;top:90px;width:100%;text-align:center;font-size:84px;color:#ffd76a}
+  #ajakan{position:absolute;top:200px;width:100%;text-align:center;font-size:40px}
+  #mbah{position:absolute;top:290px;width:100%;text-align:center;font-size:300px;transition:transform .3s}
+  #mbah.kaget{transform:scale(1.2) rotate(-6deg)}
+  #bola{position:absolute;top:640px;width:100%;text-align:center;font-size:130px}
+  #energi{position:absolute;top:820px;left:140px;width:800px;height:44px;border:4px solid #ffd76a;border-radius:30px;overflow:hidden}
+  #isi{height:100%;width:0;background:#ffd76a;transition:width .3s}
+  #kartu{position:absolute;top:910px;left:60px;width:960px;min-height:430px;background:#fff;color:#1b0f33;border-radius:36px;padding:44px;overflow-wrap:anywhere}
+  #siapa{font-size:40px;font-weight:700;color:#7a3db8}
+  #tanya{font-size:38px;margin:14px 0 26px;opacity:.7}
+  #jawab{font-size:50px;line-height:1.35}
+  #antre{position:absolute;top:1400px;left:70px;width:940px;font-size:36px;line-height:1.7;white-space:pre;overflow:hidden}
+  #pop{position:absolute;top:240px;width:100%;text-align:center;font-size:46px;color:#8effc1}
+  .partikel{position:absolute;bottom:-90px;font-size:70px;animation:naik 2.5s ease-out forwards}
+  @keyframes naik{to{transform:translateY(-1500px);opacity:0}}
+  #status{position:absolute;top:24px;left:30px;font-size:26px;opacity:.8}
+  #tombol{position:fixed;left:8px;bottom:8px;display:flex;flex-wrap:wrap;gap:6px;z-index:9}
+  #tombol button{padding:10px 14px;font-size:14px;border:0;border-radius:8px}
+</style>
+</head>
+<body>
+<div id="panggung">
+  <div id="status"></div>
+  <h1>Tanya Mbah AI</h1>
+  <div id="ajakan">Ketik <b>!tanya</b> lalu pertanyaanmu</div>
+  <div id="pop"></div>
+  <div id="mbah">🧙</div>
+  <div id="bola">🔮</div>
+  <div id="energi"><div id="isi"></div></div>
+  <div id="kartu">
+    <div id="siapa">Mbah sedang menunggu...</div>
+    <div id="tanya"></div>
+    <div id="jawab">Mau tanya apa, cucuku?</div>
+  </div>
+  <div id="antre"></div>
+</div>
+<div id="tombol">
+  <button onclick="simulasi('chat')">Komentar</button>
+  <button onclick="simulasi('like')">Like</button>
+  <button onclick="simulasi('follow')">Follow</button>
+  <button onclick="simulasi('gift')">Gift</button>
+</div>
+
+<script>
+// Buka link dengan ?kode=KODE_AKSES . Tambahkan &live=1 untuk menyembunyikan tombol.
+const param = new URLSearchParams(location.search);
+const KODE = param.get("kode") || "";
+if (param.has("live")) document.getElementById("tombol").remove();
+
+const $ = id => document.getElementById(id);
+const MAKS_ANTRE = 20, BATCH = 4, JEDA = 12000, TAMPIL = 7000;
+const antre = [], siap = [], cooldown = new Map();
+let energi = 0, minta = false, statusWs = "menghubungkan...", statusAI = "siap";
+
+function skala() {
+  const s = Math.min(innerWidth / 1080, innerHeight / 1920);
+  $("panggung").style.transform = `translate(-50%,-50%) scale(${s})`;
+}
+addEventListener("resize", skala); skala();
+
+const tulisStatus = () => $("status").textContent = `TikFinity: ${statusWs} | AI: ${statusAI}`;
+function tulisAntre() {
+  $("antre").textContent = antre.length
+    ? "Antrean:\n" + antre.slice(0, 5).map(q => `${q.spesial ? "⭐" : "•"} ${q.nama}: ${q.tanya.slice(0, 30)}`).join("\n")
+    : "";
+}
+let popTimer;
+function pop(teks) {
+  $("pop").textContent = teks;
+  clearTimeout(popTimer);
+  popTimer = setTimeout(() => $("pop").textContent = "", 3000);
+}
+function hujan(emoji, jumlah) {
+  for (let i = 0; i < jumlah && document.querySelectorAll(".partikel").length < 60; i++) {
+    const p = document.createElement("div");
+    p.className = "partikel"; p.textContent = emoji;
+    p.style.left = Math.random() * 1000 + "px";
+    p.style.animationDelay = Math.random() * .8 + "s";
+    p.onanimationend = () => p.remove();
+    $("panggung").append(p);
+  }
+}
+function kaget() {
+  $("mbah").classList.add("kaget");
+  setTimeout(() => $("mbah").classList.remove("kaget"), 600);
+}
+
+function masukAntre(nama, tanya, spesial = false) {
+  if (spesial) antre.unshift({ nama, tanya, spesial });
+  else if (antre.length < MAKS_ANTRE) antre.push({ nama, tanya, spesial });
+  if (antre.length > MAKS_ANTRE) antre.pop();
+  tulisAntre();
+}
+
+const nama = d => String(d.nickname || d.uniqueId || "Penonton").slice(0, 30);
+const aksi = {
+  chat: d => {
+    const m = /^!tanya\s+(.{3,})/i.exec(String(d.comment || "").trim());
+    if (!m) return;
+    const id = d.uniqueId || nama(d);
+    if (Date.now() - (cooldown.get(id) || 0) < 30000) return; // 1 pertanyaan per 30 detik per orang
+    cooldown.set(id, Date.now());
+    masukAntre(nama(d), m[1].slice(0, 150));
+  },
+  like: d => {
+    energi += Math.min(Number(d.likeCount) || 1, 20);
+    hujan("❤️", 2);
+    if (energi >= 100) { energi = 0; kaget(); hujan("✨", 25); pop("Energi Mbah penuh! ✨"); }
+    $("isi").style.width = energi + "%";
+  },
+  follow: d => { kaget(); hujan("🌸", 20); pop(`${nama(d)} jadi cucu baru Mbah!`); },
+  gift: d => {
+    if (d.giftType === 1 && !d.repeatEnd) return; // tunggu rentetan gift selesai
+    kaget(); hujan("🎁", 25); pop(`Terima kasih ${nama(d)}!`);
+    masukAntre(nama(d), "Ramalkan keberuntunganku dong, Mbah!", true);
+  },
+};
+
+async function ambilJawaban() {
+  if (minta || siap.length || !antre.length) return;
+  minta = true; statusAI = "berpikir..."; tulisStatus();
+  const daftar = antre.splice(0, BATCH); tulisAntre();
+  try {
+    const r = await fetch("/api/tanya", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kode: KODE, daftar }),
+    });
+    const hasil = await r.json();
+    if (!r.ok) throw new Error(hasil.error);
+    hasil.jawaban.forEach(j => siap.push({ ...daftar[j.no - 1], jawab: j.jawab }));
+    statusAI = "siap";
+  } catch (e) {
+    statusAI = e.message || "error";
+    antre.unshift(...daftar.filter(q => !q.gagal).map(q => ({ ...q, gagal: true }))); // coba ulang sekali
+    tulisAntre();
+  }
+  tulisStatus();
+  setTimeout(() => { minta = false; }, JEDA); // jeda supaya jatah hemat
+}
+
+let tampilSampai = 0;
+function tampilkan() {
+  if (Date.now() < tampilSampai || !siap.length) return;
+  const q = siap.shift();
+  $("siapa").textContent = `${q.spesial ? "⭐ " : ""}${q.nama} bertanya`;
+  $("tanya").textContent = q.tanya;
+  $("jawab").textContent = q.jawab;
+  kaget();
+  tampilSampai = Date.now() + TAMPIL;
+  if ("speechSynthesis" in window) {
+    const u = new SpeechSynthesisUtterance(q.jawab);
+    u.lang = "id-ID";
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  }
+}
+setInterval(() => { ambilJawaban(); tampilkan(); }, 500);
+
+function sambung() {
+  const ws = new WebSocket("ws://localhost:21213");
+  ws.onopen = () => { statusWs = "tersambung"; tulisStatus(); };
+  ws.onmessage = e => {
+    try {
+      const { event, data } = JSON.parse(e.data);
+      if (Object.hasOwn(aksi, event) && data) aksi[event](data);
+      console.log(event, data);
+    } catch (err) { console.warn("Pesan dilewati", err); }
+  };
+  ws.onclose = () => { statusWs = "terputus"; tulisStatus(); setTimeout(sambung, 3000); };
+}
+
+let nomor = 0;
+function simulasi(jenis) {
+  const contoh = ["apakah aku bakal lulus tepat waktu?", "enaknya makan apa hari ini?", "kenapa kucing suka tidur?"];
+  nomor++;
+  aksi[jenis]({ nickname: "Tester" + nomor, uniqueId: "t" + nomor, comment: "!tanya " + contoh[nomor % 3], likeCount: 15 });
+}
+tulisStatus(); sambung();
+</script>
+</body>
+</html>
